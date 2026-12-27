@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentFlow · Review console</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap top">
+<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 24 15 5h5L9 24zM14 24l7-12 7 12h-6l-1-3-2 3z" fill="#68e4c3"/></svg>AgentFlow</div>
+<nav><button data-view="queue">Review queue <b id="count">0</b></button><button data-view="outputs">Outputs</button><button data-view="audit">Audit log</button></nav>
+<span id="status">Connecting</span>
+</div></header>
+<main class="wrap">
+<div class="heading"><div><div class="kicker">MCP &nbsp; / &nbsp; HUMAN REVIEW</div><h1 id="title">Review queue</h1><p id="sub">Review proposed actions before they run.</p></div>
+<button id="demo" class="dark">+ &nbsp; Run demo</button></div>
+<div id="error" role="alert" hidden></div>
+<section id="content"></section>
+<footer>AgentFlow &nbsp; / &nbsp; Local workspace <span>Drafts stay on this device. No external email is sent.</span></footer>
+</main>
+<div id="notice" role="status" hidden></div>
+</body></html>
