@@ -271,6 +271,8 @@ await post("connect", {
   model: "test-model",
   key: "demo-key",
 });
+assert.equal((await (await post("messages", {})).json()).items.length, 1);
+assert.equal((await call("/api/messages", {}, "other")).status, 409);
 assert.equal(
   (await (await post("inbox", { query: "internship" })).json()).ids.length,
   1,

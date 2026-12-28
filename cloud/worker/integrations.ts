@@ -115,7 +115,35 @@ async function remote(url: string, options: RequestInit = {}) {
     redirect: "error",
     signal: AbortSignal.timeout(20000),
   });
-  if (!r.ok) throw Error("Check account permissions.");
+  if (!r.ok) {
+    if (url === googleToken)
+      throw new AIError(
+        "Google authorization failed. Check the Web OAuth credentials and reconnect Google.",
+        401,
+      );
+    if (url.startsWith("https://gmail.googleapis.com/")) {
+      if (r.status === 403)
+        throw new AIError(
+          "Gmail denied access. Enable the Gmail API and grant read permission when connecting Google.",
+          403,
+        );
+      if (r.status === 401)
+        throw new AIError(
+          "Google access expired. Disconnect and reconnect Google in Connections.",
+          401,
+        );
+      if (r.status === 429)
+        throw new AIError(
+          "Gmail rate limit reached. Wait before trying again.",
+          429,
+        );
+      throw new AIError(
+        "Gmail search failed. Try a simpler search or retry later.",
+        502,
+      );
+    }
+    throw Error("Check account permissions.");
+  }
   return (await r.json()) as any;
 }
 const exchange = (body: any) =>
@@ -187,7 +215,8 @@ export function integrations(
   const callback = origin + "/api/google/callback";
   const google = async () => {
     const cfg = await vault("google");
-    if (!cfg) throw Error();
+    if (!cfg)
+      throw new AIError("Connect Google to access Gmail and Calendar.", 409);
     const token = await exchange({ ...cfg, grant_type: "refresh_token" });
     return { Authorization: "Bearer " + token.access_token };
   };
@@ -280,6 +309,13 @@ export function integrations(
       return {};
     }
     if (d.provider === "google") {
+      if (
+        !(d.client || env.GOOGLE_CLIENT_ID) ||
+        !(d.secret || env.GOOGLE_CLIENT_SECRET)
+      )
+        throw new AIError(
+          "Provide a Google Web OAuth client ID and secret. A Gemini key cannot authorize Gmail.",
+        );
       const client_id = secret.parse(d.client || env.GOOGLE_CLIENT_ID),
         client_secret = secret.parse(d.secret || env.GOOGLE_CLIENT_SECRET);
       const state = crypto.randomUUID(),
@@ -472,7 +508,7 @@ export function integrations(
           { headers },
         );
         const field = (n: string) =>
-          m.payload.headers.find((x: any) => x.name.toLowerCase() === n)
+          m.payload?.headers?.find((x: any) => x.name.toLowerCase() === n)
             ?.value || "";
         return {
           id,

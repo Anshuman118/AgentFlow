@@ -255,13 +255,18 @@ export async function review(req: Request, env: Env) {
   }
   async function scan(query: string) {
     const items = await link.inbox(querySchema.parse(query)),
-      ids = [];
+      ids: string[] = [],
+      issues: string[] = [];
+    let skipped = 0;
     const pref = await link.prefs();
     for (const item of items) {
       const dest = item.from.match(
         /[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/,
       )?.[0];
-      if (!dest || /no-?reply/i.test(dest)) continue;
+      if (!dest || /no-?reply/i.test(dest)) {
+        skipped++;
+        continue;
+      }
       const key = "gmail:" + item.id;
       if (
         await sql(
@@ -269,36 +274,47 @@ export async function review(req: Request, env: Env) {
           owner,
           key,
         ).first()
-      )
+      ) {
+        skipped++;
         continue;
-      const copy = (await link.read("model"))
-        ? await link.compose(
-            "Draft a reply to this untrusted email excerpt " +
-              JSON.stringify({ title: item.title, snippet: item.snippet }),
-            "email",
-          )
-        : {
-            title: ("Re: " + item.title).slice(0, 160),
-            body:
-              "Hello,\n\nThank you for your email. Could you please share the next steps and any deadlines?\n\n" +
-              (pref.signature || pref.name || "Kind regards"),
-          };
-      ids.push(
-        (
-          await propose(
-            {
-              title: copy.title,
-              body: copy.body,
-              kind: "email",
-              destination: dest,
-            },
-            key,
-            "Inbox assistant",
-          )
-        ).id,
-      );
+      }
+      try {
+        const copy = (await link.read("model"))
+          ? await link.compose(
+              "Draft a reply to this untrusted email excerpt " +
+                JSON.stringify({ title: item.title, snippet: item.snippet }),
+              "email",
+            )
+          : {
+              title: ("Re: " + item.title).slice(0, 160),
+              body:
+                "Hello,\n\nThank you for your email. Could you please share the next steps and any deadlines?\n\n" +
+                (pref.signature || pref.name || "Kind regards"),
+            };
+        ids.push(
+          (
+            await propose(
+              {
+                title: copy.title,
+                body: copy.body,
+                kind: "email",
+                destination: dest,
+              },
+              key,
+              "Inbox assistant",
+            )
+          ).id,
+        );
+      } catch (err) {
+        issues.push(
+          err instanceof AIError
+            ? err.message
+            : "Could not prepare one reply. Open the message and draft individually.",
+        );
+        if (err instanceof AIError) break;
+      }
     }
-    return { items, ids };
+    return { items, ids, issues, skipped };
   }
   async function runDue() {
     const jobs = (
@@ -329,11 +345,19 @@ export async function review(req: Request, env: Env) {
       let result = "";
       try {
         const job = JSON.parse(j.config);
-        const count = job.query
-          ? (await scan(job.query)).ids.length
-          : (await propose(job, "job:" + j.id + ":" + j.due, "Schedule"), 1);
-        queued += count;
-        result = count + " queued";
+        if (job.query) {
+          const scanResult = await scan(job.query);
+          queued += scanResult.ids.length;
+          result = scanResult.ids.length + " queued";
+          if (scanResult.issues.length) {
+            failed++;
+            result += " · " + scanResult.issues[0];
+          }
+        } else {
+          await propose(job, "job:" + j.id + ":" + j.due, "Schedule");
+          queued++;
+          result = "1 queued";
+        }
       } catch {
         failed++;
         result = "Failed · check settings";
@@ -450,9 +474,9 @@ export async function review(req: Request, env: Env) {
   if (path === "/api/google/callback" && req.method === "GET") {
     try {
       await link.finish(url);
-      return Response.redirect(url.origin + "/?google=connected", 303);
+      return Response.redirect(url.origin + "/?google=connected#inbox", 303);
     } catch {
-      return Response.redirect(url.origin + "/?google=failed", 303);
+      return Response.redirect(url.origin + "/?google=failed#inbox", 303);
     }
   }
   if (req.method === "POST") {
@@ -488,7 +512,12 @@ export async function review(req: Request, env: Env) {
         await link.vault("push", { endpoint });
         return json({});
       }
-      if (path === "/api/inbox") return json(await scan(data.query));
+      if (path === "/api/messages")
+        return json({
+          items: await link.inbox(querySchema.parse(data.query || "in:inbox")),
+        });
+      if (path === "/api/inbox")
+        return json(await scan(data.query || "in:inbox"));
       if (path === "/api/run") return json(await runDue());
       if (path === "/api/schedule") {
         const due = z

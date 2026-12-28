@@ -1121,3 +1121,67 @@ dialog textarea {
     text-align: left;
   }
 }
+nav a,
+#openQueue,
+#engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  line-height: 1.4;
+  border-radius: 8px;
+}
+nav a {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 13px;
+  color: #b0b0bf;
+  margin: 2px 0;
+  min-height: 43px;
+  padding: 10px 13px;
+}
+nav a:hover {
+  background: #202028;
+}
+#queueCard {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+#queueCard:hover {
+  border-color: #8874ca;
+}
+#openQueue {
+  border: 1px solid #ffffff30;
+  font-size: 13px;
+}
+#engine {
+  font-size: 13px;
+}
+#engine:hover,
+.service:hover {
+  background: none;
+}
+.service {
+  font-size: 14px;
+}
+#queueError:not(:empty) {
+  margin-top: 12px;
+  color: #ffb0ad;
+}
+#mailPage {
+  max-width: 860px;
+}
+#mailPage textarea {
+  margin-bottom: 18px;
+}
+#scanStatus:not(:empty) {
+  margin-top: 15px;
+  color: var(--accent);
+}
+dialog a {
+  color: var(--accent);
+}
