@@ -21,12 +21,36 @@ const cookie = (value,age) => ({
   'Set-Cookie':'__Host-agentflow='+value+'; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age='+age
 });
 
+// Never include raw database errors, SQL, credentials, or user data in logs or responses.
+export function failureKind(error) {
+  const code = String(error?.code || '');
+  const message = String(error?.message || '');
+  if (/certificate|self.signed|hostname.*match/i.test(message) || /CERT|TLS/.test(code)) return 'DB_TLS';
+  if (/tenant or user not found|tenant not found/i.test(message)) return 'DB_POOLER_ROLE';
+  if (code === '28P01' || code === '28000' || /password authentication failed/i.test(message)) return 'DB_AUTH';
+  if (code === '42501') return 'DB_PERMISSION';
+  if (code === '42P01' || code === '3F000' || code === '42703') return 'DB_SCHEMA';
+  if (/timeout|ECONN|ENOTFOUND|EAI_AGAIN|CONNECT_TIMEOUT/i.test(code+' '+message)) return 'DB_NETWORK';
+  if (/^[0-9A-Z]{5}$/.test(code)) return 'DB_'+code;
+  return 'SERVICE_ERROR';
+}
+async function health(query) {
+  try {
+    await query('SELECT 1 FROM agentflow.reviews WHERE false',[]);
+    return json({status:'ok'});
+  } catch(error) {
+    const kind=failureKind(error);
+    console.error('AgentFlow health:',kind);
+    return json({status:'unavailable',code:kind},503);
+  }
+}
 export async function handle(request, env, query, send=fetch) {
   const url = new URL(request.url);
   const path = url.pathname;
   const post = request.method === 'POST';
   const headers = request.headers;
   const mcp = path === '/mcp';
+  if (path === '/api/health' && request.method === 'GET') return health(query);
   if (!mcp && !path.startsWith('/api/')) return fail('Unknown route',404);
   if (post && !mcp && (headers.get('origin') !== url.origin ||
       headers.get('content-type')?.split(';')[0] !== 'application/json'))
@@ -99,8 +123,10 @@ export default {
           Buffer.from(env.VAULT_KEY||'','base64').length !== 32)
         response = fail('Server setup incomplete. Check Vercel environment settings.',503);
       else response = await handle(request,env,db??=database(env.DATABASE_URL));
-    } catch {
-      response = fail('Service unavailable. Check the database connection and setup.',503);
+    } catch (error) {
+      const kind=failureKind(error);
+      console.error('AgentFlow request failed:',kind);
+      response = json({detail:'Service unavailable. Check the database connection and setup. ('+kind+')',code:kind},503);
     }
     const headers = new Headers(response.headers);
     headers.set('Cache-Control','private, no-store');

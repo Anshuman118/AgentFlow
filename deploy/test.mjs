@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {handle} from '../api/index.mjs';
+import {handle, failureKind} from '../api/index.mjs';
 import {fixture} from './fixture.mjs';
 import {randomBytes} from 'node:crypto';
 const {query} = await fixture();
@@ -16,6 +16,13 @@ const call = (path,data,headers={})=>handle(new Request(origin+path,{
   headers:{origin,'content-type':'application/json','oai-authenticated-user-id':'victim',...headers}
 }),env,query,auth);
 assert.equal((await call('/api/state')).status,401);
+assert.deepEqual(await (await call('/api/health')).json(),{status:'ok'});
+assert.equal(failureKind({message:'Tenant or user not found'}),'DB_POOLER_ROLE');
+assert.equal(failureKind({code:'28P01',message:'do not disclose secret'}),'DB_AUTH');
+assert.equal(failureKind({code:'42501'}),'DB_PERMISSION');
+const unhealthy=await handle(new Request(origin+'/api/health'),env,async()=>{throw Object.assign(new Error('secret connection URL'),{code:'28P01'})},auth);
+assert.deepEqual(await unhealthy.json(),{status:'unavailable',code:'DB_AUTH'});
+
 assert.equal((await call('/api/session',undefined,{cookie:'__Host-agentflow=bad'})).status,401);
 const login = await call('/api/login',{email:user.email,password:'test'});
 const cookie = login.headers.get('set-cookie');

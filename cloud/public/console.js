@@ -20,7 +20,9 @@ let state = { requests: [], events: [] },
   mode = "",
   busy = false,
   sequence = 0,
-  timeout;
+  timeout,
+  refreshing = false,
+  loadError = "";
 const paths = {
   spark: "M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM19 2V8M16 5H22",
   inbox: "M3 13L6 5H18L21 13V20H3ZM3 13H8L10 16H14L16 13H21",
@@ -179,7 +181,15 @@ function render() {
   document
     .querySelectorAll("[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  if (!state.integrations) return;
+  if (!state.integrations) {
+    $("content").innerHTML = empty(
+      loadError ? "Connection interrupted" : "Connecting to your workspace",
+      loadError ? esc(loadError) : "Loading your private requests and connections.",
+      "Retry connection",
+    );
+    $("emptyBtn").onclick = refresh;
+    return;
+  }
   $("alert").hidden = !pending.length || view === "queue";
   $("alert").innerHTML =
     "<span>" +
@@ -488,11 +498,14 @@ $("content").addEventListener("click", (e) => {
   }
 });
 async function refresh() {
-  if (busy) return;
+  if (busy || refreshing) return;
+  refreshing = true;
   const id = ++sequence;
   try {
     const next = await api("state");
     if (id !== sequence) return;
+    loadError = "";
+    error("");
     $("status").textContent = hosted ? "Private cloud" : "Local server";
     $("status").classList.add("ready");
     if (
@@ -537,10 +550,14 @@ async function refresh() {
     }
   } catch (err) {
     if (id === sequence) {
+      loadError = err.message;
       error(err.message);
+      if (!state.integrations) render();
       $("status").textContent = "Disconnected";
       $("status").classList.remove("ready");
     }
+  } finally {
+    refreshing = false;
   }
 }
 async function submit(url, data, message) {
@@ -1349,6 +1366,17 @@ function memory() {
 }
 $("connections").onclick = () => {
   const c = state.integrations;
+  if (!c) {
+    modal("Connections", '<p>Connection settings are temporarily unavailable while the workspace is disconnected. Your saved credentials have not been changed.</p><button id="retryConnections" class="primary">Retry connection</button>');
+    $("retryConnections").onclick = async () => {
+      await refresh();
+      if (state.integrations) {
+        $("modal").close();
+        $("connections").click();
+      }
+    };
+    return;
+  }
   const section = (key, title, on, content) =>
     '<div class="conn"><div class="row between"><b>' +
     title +
@@ -1712,6 +1740,7 @@ function currentView() {
     : "assistant";
 }
 view = currentView();
+render();
 window.addEventListener("hashchange", () => show(currentView(), "", false));
 refresh();
 setInterval(refresh, 3000);
