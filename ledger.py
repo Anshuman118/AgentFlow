@@ -76,6 +76,7 @@ def transaction():
 
 def setup():
     with transaction() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS deliveries(request_id TEXT PRIMARY KEY REFERENCES outputs(request_id), status TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS requests(
           id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, original TEXT NOT NULL,
           created INTEGER NOT NULL, expires INTEGER NOT NULL,

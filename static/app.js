@@ -29,6 +29,7 @@ function letter(p){
  return '<div class="letter"><div class="recipient"><span>'+(p.kind==='email'?'To':'Project')+'</span>'+esc(p.destination)+'</div><div class="body">'+esc(p.body)+'</div></div>';
 }
 function render(){
+ $('ai').hidden=!state.ollama;
  const pending=state.requests.filter(r=>r.status==='pending'),outputs=state.requests.filter(r=>r.output);
  $('count').textContent=pending.length;
  document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
@@ -62,6 +63,10 @@ function render(){
   body+=mode==='reject'?'<button class="reject" id="confirm">Confirm rejection</button>':'<button class="primary" id="approve">'+(mode==='edit'?'Approve edits':email?'Approve draft':'Approve task')+'</button>';
   body+='</div>';
  }else{
+  if(view==='outputs'){
+   const status=state.deliveries[r.id];
+   body+=status?'<p>'+esc(status)+'</p>':r.enabled?'<button id="deliver">'+(email?'Send via Gmail':'Post GitHub issue')+'</button> ':'<p>Delivery disabled. Check provider settings and destination.</p>';
+  }
   if(r.output)body+='<button id="download">Download '+(email?'draft (.eml)':'task (.txt)')+'</button><br><br>';
   if(r.note)body+='<p>Reviewer note · '+esc(r.note)+'</p>';
   if(r.output&&JSON.stringify(r.output)!==JSON.stringify(r.original))body+='<details><summary>Original proposal</summary><strong>'+esc(r.original.title)+'</strong>'+letter(r.original)+'</details>';
@@ -74,6 +79,13 @@ $('content').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||busy)return;
  if(b.dataset.id){show(view,b.dataset.id);return}
  if(['edit','reject','cancel'].includes(b.id)){mode=b.id==='cancel'?'':b.id;render();(mode==='edit'?$('dest'):$('reason'))?.focus()}
+ if(b.id==='deliver'){
+  const id=selected,p=state.requests.find(x=>x.id===id).output;
+  if(confirm((p.kind==='task'?'Publish issue to ':'Send email to ')+p.destination+'?\n\n'+p.title+'\n'+p.body)){
+   busy=true; sequence++; b.disabled=true;
+   api('deliver/'+id,p).then(x=>notify(x.status)).catch(e=>error(e.message)).finally(()=>{busy=false;b.disabled=false;refresh()});
+  }
+ }
  if(b.id==='download')download(selected).catch(e=>error(e.message));
  if(b.id==='back')show('audit');
  if(b.id==='approve'||b.id==='confirm'){
@@ -122,3 +134,12 @@ async function download(id){
  a.download=state.requests.find(x=>x.id===id).output.kind==='email'?'draft.eml':'task.txt';
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
+
+$('ai').onclick=()=>{
+ const kind=prompt('Type task or email','task');
+ if(!['task','email'].includes(kind))return;
+ const destination=prompt(kind==='task'?'Project (owner/repository)':'Recipient email');
+ if(!destination)return;
+ const instruction=prompt('What should the draft say?');
+ if(instruction)submit('generate',{kind,destination,prompt:instruction},'Draft queued for review');
+};

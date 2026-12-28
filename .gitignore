@@ -6,3 +6,6 @@ __pycache__/
 .env
 *.db*
 *.eml
+node_modules/
+client_secret*.json
+.env.*

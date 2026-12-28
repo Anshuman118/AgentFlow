@@ -16,7 +16,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import ledger
 from demo import run_demo
 
-TOKEN = secrets.token_urlsafe(32)
+from dotenv import load_dotenv
+import providers
+
+load_dotenv(Path(__file__).with_name(".env"))
+TOKEN = os.getenv("REVIEW_TOKEN") or secrets.token_urlsafe(32)
+container = os.getenv("CONTAINER_MODE") == "1"
+if container and len(os.getenv("REVIEW_TOKEN", "")) < 32:
+    raise RuntimeError("Set REVIEW_TOKEN with at least 32 random characters")
 PORT = int(os.environ.get("AGENTFLOW_PORT", 8787))
 ORIGIN = f"http://127.0.0.1:{PORT}"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -43,7 +50,29 @@ async def local_review(request: Request, call_next):
 
 @app.get("/api/state")
 def get_state():
-    return ledger.dashboard()
+    state = ledger.dashboard()
+    with ledger.transaction() as db:
+        state["deliveries"] = dict(db.execute("SELECT request_id,status FROM deliveries"))
+    state["ollama"] = bool(os.getenv("OLLAMA_MODEL"))
+    for row in state["requests"]:
+        row["enabled"] = bool(row["output"] and providers.allowed(ledger.Draft(**row["output"])))
+    return state
+
+
+@app.post("/api/generate")
+def generate(brief: providers.Brief):
+    try:
+        return providers.generate(brief)
+    except Exception:
+        raise HTTPException(502, "Check your destination, Ollama service and installed model.")
+
+
+@app.post("/api/deliver/{rid}")
+def deliver(rid: str, snapshot: ledger.Draft):
+    try:
+        return providers.deliver(rid, snapshot)
+    except ledger.Conflict as err:
+        raise HTTPException(409, str(err)) from err
 
 
 @app.post("/api/demo")
@@ -84,7 +113,8 @@ app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True
 
 if __name__ == "__main__":
     url = f"{ORIGIN}/#{TOKEN}"
-    print(f"Private reviewer link (keep to yourself)\n{url}", flush=True)
+    if not container:
+        print(f"Private reviewer link (keep to yourself)\n{url}", flush=True)
     if "--no-browser" not in sys.argv:
         threading.Timer(1, webbrowser.open, args=[url]).start()
-    uvicorn.run(app, host="127.0.0.1", port=PORT, access_log=False, proxy_headers=False)
+    uvicorn.run(app, host="0.0.0.0" if container else "127.0.0.1", port=PORT, access_log=False, proxy_headers=False)

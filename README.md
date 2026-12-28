@@ -72,7 +72,7 @@ flowchart TD
 
 ## Scope and privacy
 
-This is a single-user local prototype. It never connects to SMTP, Gmail, GitHub or a remote task tracker. Approved drafts are exportable files. Sending a draft requires a separate action in your email client. The approval boundary assumes the agent only has the MCP tools. A process with unrestricted access to the same OS account, database, shell or browser can bypass it. The audit log is editable by anyone with database access.
+The local edition is designed for one reviewer. The approval boundary assumes the agent only has the MCP tools. A process with unrestricted access to the same OS account, database, shell or browser can bypass it. The audit log is editable by anyone with database access.
 
 The database is stored at `~/.agentflow/review.db` in plain text. Use synthetic data for demos and keep the reviewer URL out of screenshots, chats and commits. To isolate a new demo, run `AGENTFLOW_HOME="$(mktemp -d)" bash start.command`. If you use a custom directory, set the same environment variable for a separately launched MCP client.
 
@@ -80,6 +80,33 @@ The database is stored at `~/.agentflow/review.db` in plain text. Use synthetic 
 
 Run `bash start.command --test` or `.venv/bin/python -m unittest discover -s tests -v`. Tests use temporary databases. The included GitHub Actions workflow runs the suite and checks JavaScript syntax on pushes and pull requests.
 
-The next step for a real email provider would be a separate worker with a durable outbox, user-scoped OAuth, an approved recipient and content snapshot, and explicit handling of ambiguous delivery failures. A local transaction alone cannot guarantee exactly-once remote delivery.
 
 Built with Python, the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), FastAPI, SQLite and vanilla JavaScript.
+
+## Optional local integrations
+
+After the first launch, stop the server. Run the commands you need from the project directory and restart with `bash start.command`. Settings stay in the ignored .env file. Keep this file and Google credentials private.
+
+- **Ollama** — Start Ollama and install a model that supports structured output. Run `.venv/bin/python connect.py ollama` and enter its exact name from `ollama list`. Choose **Draft with Ollama**. The model generates a title and body. You select the destination.
+- **GitHub Issues** — Enable Issues on a repository you control. Give a fine-grained token Issues read/write access for just that repository. Run `.venv/bin/python connect.py github`. Enter owner/repository and the token locally. The task project must match exactly.
+- **Gmail** — Enable Gmail API in Google Cloud, configure consent and add your test account. Download a Desktop OAuth client JSON outside this folder. Run `.venv/bin/python connect.py gmail ~/Downloads/client_secret.json` using its actual path. Complete Google consent in the browser. This requests send access only.
+
+Approve to save a local output. Open **Outputs**, check the exact recipient or repository and content, then confirm separately to send or post. Delivery attempts are recorded before network access. Timeouts or a crashed process block automatic retries. Check Gmail Sent or GitHub before taking any further action. Revoke permissions in the provider account when finished.
+
+## Docker
+
+Start the local review dashboard with a persistent SQLite volume and demo client.
+
+```bash
+export REVIEW_TOKEN=$(openssl rand -hex 32)
+echo "http://127.0.0.1:8787/#$REVIEW_TOKEN"
+docker compose up --build
+```
+
+Open the private URL printed above. Compose passes only the reviewer token. Use the native launcher for local account integrations and stdio clients.
+
+## Hosted edition
+
+The private deployment accepts ChatGPT MCP proposals and stores them separately from local data. The cloud folder contains the review handler, SQL schema, dashboard sources and a Node 24 verification harness. The hosting platform supplies the authenticated user header, routing, React shell and database binding. Never trust that header directly from the public internet. Local credentials do not configure hosted delivery.
+
+Run `cd cloud && npm install --ignore-scripts && node verify.mjs` to exercise the handler against in-memory SQLite. The test covers user isolation, origin checks and approval. The hosted wrapper is platform-specific.

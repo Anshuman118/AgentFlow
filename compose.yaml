@@ -1,0 +1,9 @@
+services:
+  review:
+    build: .
+    ports: ["127.0.0.1:8787:8787"]
+    environment:
+      REVIEW_TOKEN: ${REVIEW_TOKEN:?Generate a private token first}
+    volumes: ["data:/data"]
+volumes:
+  data:

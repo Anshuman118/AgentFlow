@@ -13,3 +13,18 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: node --check static/app.js
+      - name: Container smoke test
+        run: |
+          docker build -t agentflow .
+          export REVIEW_TOKEN=$(openssl rand -hex 32)
+          docker run -d --name review -p 127.0.0.1:8787:8787 -e REVIEW_TOKEN agentflow
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:8787/ >/dev/null
+          curl -fsS -H "Authorization: Bearer $REVIEW_TOKEN" -X POST http://127.0.0.1:8787/api/demo
+  cloud:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cd cloud && npm install --ignore-scripts && node verify.mjs
