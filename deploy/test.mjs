@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import {handle, failureKind} from '../api/index.mjs';
 import {fixture} from './fixture.mjs';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,X509Certificate} from 'node:crypto';
+import {supabaseCA} from './supabase-ca.mjs';
+const certificate = new X509Certificate(supabaseCA);
+assert.equal(certificate.ca,true);
+assert.match(certificate.subject,/Supabase Root 2021 CA/);
+assert.ok(certificate.verify(certificate.publicKey));
 const {query} = await fixture();
 const origin = 'https://agent.test';
 const env = {SUPABASE_URL:'https://test.supabase.co',SUPABASE_PUBLISHABLE_KEY:'public', VAULT_KEY:randomBytes(32).toString('base64')};

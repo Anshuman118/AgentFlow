@@ -1,12 +1,14 @@
 import postgres from 'postgres';
 import {createHash,randomBytes} from 'node:crypto';
+import {rootCertificates} from 'node:tls';
+import {supabaseCA} from '../deploy/supabase-ca.mjs';
 import {review} from '../cloud/worker/reviews.ts';
 import {adapter} from '../deploy/database.mjs';
 
 let db;
 function database(url) {
   const client = postgres(url, {
-    prepare:false, ssl:'verify-full', max:2, idle_timeout:15, connect_timeout:10,
+    prepare:false, ssl:{rejectUnauthorized:true,ca:[...rootCertificates,supabaseCA]}, max:2, idle_timeout:15, connect_timeout:10,
     types:{epoch:{to:20,from:[20],serialize:String,parse:Number}}
   });
   return async (sql,args)=>{
