@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>AgentFlow · Interactive approval demo</title>
+    <meta
+      name="description"
+      content="Review an AI agent’s proposed emails, calendar events and engineering tasks. An interactive human-in-the-loop MCP demo by Anshuman Verma."
+    />
+    <link rel="icon" href="favicon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="demo.js"></script>
+  </head>
+  <body>
+    <div id="shade" hidden></div>
+    <header id="sidebar">
+      <div class="brand">
+        <img src="favicon.svg" width="32" height="32" alt="" />AgentFlow<button
+          id="dismiss"
+          aria-label="Close menu"
+        >
+          ×
+        </button>
+      </div>
+      <nav aria-label="Workspace">
+        <small>Workspace</small>
+        <button data-tab="queue">
+          <span data-symbol="check"></span>Review queue<b id="count"></b>
+        </button>
+        <button data-tab="outputs">
+          <span data-symbol="folder"></span>Outputs
+        </button>
+        <button data-tab="audit">
+          <span data-symbol="history"></span>Audit log
+        </button>
+        <small>Project</small>
+        <button data-tab="about">
+          <span data-symbol="info"></span>How it works
+        </button>
+        <a href="https://github.com/Anshuman118/AgentFlow"
+          ><span data-symbol="code"></span>Source code</a
+        >
+      </nav>
+      <div class="lower">
+        <button id="reset">
+          <span data-symbol="history"></span>Reset demo
+        </button>
+        <div id="memory">
+          <span id="avatar">AV</span
+          ><span
+            ><strong>Anshuman Verma</strong><small>Project author</small></span
+          >
+        </div>
+      </div>
+    </header>
+    <main>
+      <div class="bar">
+        <button id="menu" aria-label="Open menu" data-symbol="menu"></button
+        ><strong>AgentFlow</strong
+        ><span class="pill muted">Interactive demo</span
+        ><button id="new"><span data-symbol="plus"></span>New sample</button>
+      </div>
+      <div class="wrap">
+        <div class="heading">
+          <h1 id="title">Review queue</h1>
+          <p id="sub">
+            Review a proposed action. Edit, approve or reject it to see what
+            happens.
+          </p>
+        </div>
+        <section id="content"></section>
+        <p class="footnote">
+          Sample data only. Nothing is sent or published. Refreshing resets this
+          session.
+        </p>
+      </div>
+    </main>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

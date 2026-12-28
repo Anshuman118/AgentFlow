@@ -1,5 +1,7 @@
 # AgentFlow
 
+[Try the interactive demo](https://anshuman118.github.io/AgentFlow/) · Sample requests only. No account or API key required.
+
 A human approval dashboard for AI agents. An MCP client proposes an email, task or calendar hold. A person can edit, approve, reject or delegate the request. Sending an email, posting an issue and creating a calendar event each take a separate owner confirmation.
 
 ## Try the full dashboard
