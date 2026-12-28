@@ -22,6 +22,24 @@ let state = { requests: [], events: [] },
   sequence = 0,
   timeout;
 const paths = {
+  spark: "M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM19 2V8M16 5H22",
+  inbox: "M3 13L6 5H18L21 13V20H3ZM3 13H8L10 16H14L16 13H21",
+  check: "M20 11V19Q20 21 18 21H5Q3 21 3 19V5Q3 3 5 3H15M8 10L12 14L21 4",
+  folder: "M2 7Q2 5 4 5H9L12 8H20Q22 8 22 10V18Q22 20 20 20H4Q2 20 2 18Z",
+  chart: "M4 20V12M11 20V4M18 20V9",
+  history: "M3 4V10H9M3 10A9 9 0 1 1 4 17M12 7V12L16 14",
+  plug: "M7 10L14 17M9 12L5 16Q2 19 5 22M12 15L8 19Q6 21 4 19M9 8L14 3L21 10L16 15ZM16 5L20 1M19 8L23 4",
+  play: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M10 8L16 12L10 16Z",
+  settings:
+    "M3 7H6M10 7H21M3 17H14M18 17H21M10 7A2 2 0 1 1 6 7A2 2 0 1 1 10 7M18 17A2 2 0 1 1 14 17A2 2 0 1 1 18 17",
+  bell: "M5 10A7 7 0 0 1 19 10V13L21 17H3L5 13ZM10 21Q12 23 14 21",
+  plus: "M12 4V20M4 12H20",
+  menu: "M3 6H21M3 12H21M3 18H21",
+  reset: "M4 4V10H10M4 10A8.5 8.5 0 1 1 5 17",
+  example: "M9 18C9 14 5 14 5 9A7 7 0 0 1 19 9C19 14 15 14 15 18ZM10 21H14",
+  gem: "M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1Z",
+  chevron: "M9 6L15 12L9 18",
+
   event: "M3 5H21V21H3ZM3 10H21M8 2V7M16 2V7",
   email: "M2 5h20v14H2z M2 6l10 7L22 6",
   task: "M4 3h16v18H4z M8 12l3 3 5-6",
@@ -31,6 +49,28 @@ const icon = (kind) =>
   '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
   paths[kind] +
   '"/></svg>';
+document
+  .querySelectorAll("[data-icon]")
+  .forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
+function menu(open) {
+  $("sidebar").classList.toggle("visible", open);
+  $("shade").hidden = !open;
+  $("menu").setAttribute("aria-expanded", String(open));
+}
+$("menu").onclick = () => menu(true);
+$("shade").onclick = $("dismiss").onclick = () => menu(false);
+$("sidebar").addEventListener("click", (e) => {
+  if (e.target.closest("button")) menu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") menu(false);
+});
+$("memory").onclick = () => {
+  if (state.profile) memory();
+};
+$("alerts").onclick = () => {
+  if (state.integrations) alerts();
+};
 const stamp = (t) =>
   new Date(t * 1000).toLocaleString(undefined, {
     month: "short",
@@ -112,7 +152,23 @@ function letter(p) {
 function render() {
   const pending = state.requests.filter((r) => r.status === "pending"),
     outputs = state.requests.filter((r) => r.output);
-  $("count").textContent = pending.length;
+  $("count").textContent = pending.length + (state.assigned?.length || 0);
+  $("locationName").textContent = {
+    assistant: "Assistant",
+    queue: "Review queue",
+    outputs: "Outputs",
+    audit: "Audit log",
+    jobs: "Schedules",
+    insights: "Insights",
+  }[view];
+  const name = state.profile?.name || "Personal";
+  $("profileName").textContent = name;
+  $("avatar").textContent = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((x) => x[0])
+    .join("")
+    .toUpperCase();
   document
     .querySelectorAll("[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
@@ -135,7 +191,7 @@ function render() {
   $("sub").textContent = {
     queue: "Review proposed actions before they run.",
     audit: "Select an event to inspect the original request and decision.",
-    outputs: "Approved email drafts and tasks saved on this device.",
+    outputs: "Download approved drafts or confirm delivery.",
   }[view];
   const content = $("content");
   let rows =
@@ -469,10 +525,20 @@ async function submit(url, data, message) {
   busy = true;
   sequence++;
   error("");
-  $("demo").textContent = "Working…";
+  $("demoText").textContent = "Working…";
   document.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
     const response = await api(url, data);
+    if (
+      url === "manual" &&
+      view === "assistant" &&
+      data.title === last?.title &&
+      data.body === last?.body
+    ) {
+      chat = [];
+      last = null;
+      target = "";
+    }
     mode = "";
     if (response.delivery) {
       notify(
@@ -490,7 +556,7 @@ async function submit(url, data, message) {
     error(err.message);
   } finally {
     busy = false;
-    $("demo").textContent = "Run demo";
+    $("demoText").textContent = "Run demo";
     document.querySelectorAll("button").forEach((b) => (b.disabled = false));
     await refresh();
   }
@@ -648,12 +714,36 @@ function updateCounts() {
     state.requests.filter((r) => r.status === "pending").length +
     state.assigned.length;
   $("count").textContent = n;
-  $("alert").hidden = !n;
-  $("alert").innerHTML =
-    "<span>" +
-    n +
-    ' waiting for review</span><button id="see">Review now</button>';
-  $("see").onclick = () => show("queue");
+  $("alert").hidden = true;
+  const recent = $("recent");
+  if (recent) {
+    const html =
+      state.requests
+        .slice(0, 4)
+        .map((r) => {
+          const p = r.output || r.original;
+          return (
+            '<button class="recentRow" data-recent="' +
+            r.id +
+            '"><span class="symbol ' +
+            p.kind +
+            '">' +
+            icon(p.kind) +
+            '</span><span class="subject">' +
+            esc(p.title) +
+            '</span><span class="badge ' +
+            r.status +
+            '">' +
+            esc(r.status) +
+            "</span><time>" +
+            stamp(r.created) +
+            "</time></button>"
+          );
+        })
+        .join("") ||
+      '<p class="noRows">Your drafts will appear here once you queue them for review.</p>';
+    if (recent.innerHTML !== html) recent.innerHTML = html;
+  }
   if ($("pendingTotal")) $("pendingTotal").textContent = n;
 }
 async function attempt(fn) {
@@ -722,7 +812,7 @@ function workspace(v) {
     insights: "Insights",
   }[v];
   $("sub").textContent = {
-    assistant: "Turn an idea into a request you can review.",
+    assistant: "Prepare emails, tasks and calendar events for review.",
     jobs: "Schedule proposals for review. Nothing sends automatically.",
     insights: "Activity across your private workspace, including demos.",
   }[v];
@@ -806,58 +896,101 @@ function workspace(v) {
     return;
   }
   const cfg = state.integrations;
-  $("content").innerHTML =
-    '<div class="studio"><section class="panel block"><div class="row between"><b id="currentEngine">' +
-    esc(
-      cfg.ai ||
-        ("LanguageModel" in window
-          ? "Device AI or templates"
-          : "Template mode"),
-    ) +
-    '</b><button id="reset">Clear chat</button></div><div class="options">' +
-    ["email", "task", "event"]
-      .map(
-        (k) =>
-          '<button class="' +
-          (kind === k ? "chosen" : "") +
-          '" data-kind="' +
-          k +
-          '">' +
-          type(k) +
-          "</button>",
-      )
-      .join("") +
-    '</div><div id="thread"></div>' +
-    field(
-      "destination",
-      kind === "email"
-        ? "Recipient"
-        : kind === "task"
-          ? "Project or owner/repository"
-          : "Start · local time, 30 minutes",
-      target ||
-        (kind === "task"
-          ? cfg.repo
-          : kind === "event"
-            ? localDate(Date.now() + 3600000)
-            : ""),
-      kind === "event" ? "datetime-local" : kind === "email" ? "email" : "text",
-    ) +
-    area("brief", "Message the assistant") +
-    '<div id="aiStatus" role="status"></div><div class="row between"><button id="example">Try an example</button><button class="primary" id="write">Create draft</button></div></section><aside><div class="panel block focus"><small>REVIEW QUEUE</small><h1 id="pendingTotal">' +
-    stats[0] +
-    '</h1><p>Pending decisions</p><button id="openQueue">Open queue</button></div><div class="panel block"><h2>Your workspace</h2><p>' +
-    esc(state.profile.name || "Personal profile") +
-    " · " +
-    esc(state.profile.tone) +
-    '</p><button id="memory">Personalize</button> <button id="alerts">Alerts</button><p>' +
-    (cfg.ai
-      ? "Your recent chat, profile and inbox excerpts are used for Gemini drafts."
-      : "Connect Gemini for conversational drafting. Templates work without a key.") +
-    "</p></div></aside></div>";
+  const model =
+    cfg.ai ||
+    ("LanguageModel" in window ? "Device AI or templates" : "Template mode");
+  const tabs = ["email", "task", "event"]
+    .map(
+      (k) =>
+        '<button aria-pressed="' +
+        (k === kind) +
+        '" class="' +
+        (kind === k ? "chosen" : "") +
+        '" data-kind="' +
+        k +
+        '">' +
+        icon(k) +
+        { email: "Email", task: "Task", event: "Calendar" }[k] +
+        "</button>",
+    )
+    .join("");
+  const wave =
+    '<svg class="wave" viewBox="0 0 300 170" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fade"><stop stop-color="#9277ff" stop-opacity="0"/><stop offset=".55" stop-color="#9976ff"/><stop offset="1" stop-color="#c7afff"/></linearGradient></defs><g stroke="url(#fade)" stroke-width="0.8" fill="none">' +
+    Array.from(
+      { length: 38 },
+      (_, i) =>
+        '<path d="M0 ' +
+        (124 + i) +
+        " C90 " +
+        (160 - i * 3.6) +
+        " 145 " +
+        (14 + i * 5) +
+        " 211 " +
+        (72 + i * 1.6) +
+        " S287 " +
+        (49 - i * 2.2) +
+        " 326 " +
+        (5 + i * 3) +
+        '"/>',
+    ).join("") +
+    "</g></svg>";
+  const services = [
+    ["gem", "Gemini", cfg.ai],
+    ["email", "Gmail", cfg.gmail],
+    ["event", "Google Calendar", cfg.gmail],
+    ["task", "GitHub", cfg.github],
+  ]
+    .map(
+      ([ic, name, on]) =>
+        '<button class="service" data-service><span class="serviceIcon ' +
+        ic +
+        '">' +
+        icon(ic) +
+        "</span>" +
+        name +
+        '<span class="' +
+        (on ? "online" : "offline") +
+        '">' +
+        (on ? "Connected" : "Connect") +
+        "</span></button>",
+    )
+    .join("");
+  $("content").innerHTML = `
+  <div class="studio">
+    <section class="panel composer">
+      <div class="row between"><div class="options">${tabs}</div><button id="reset" class="ghost" title="Clear chat" aria-label="Clear chat">${icon("reset")}</button></div>
+      <div id="thread"></div>
+      ${field("destination", kind === "email" ? "Recipient" : kind === "task" ? "Project or owner/repository" : "Start · local time, 30 minutes", target || (kind === "task" ? cfg.repo : kind === "event" ? localDate(Date.now() + 3600000) : ""), kind === "event" ? "datetime-local" : kind === "email" ? "email" : "text")}
+      <div class="row between hint"><label for="brief">Instructions</label><button class="ghost" id="example">${icon("example")}Try an example</button></div>
+      <textarea id="brief"></textarea><div id="aiStatus" role="status"></div>
+      <div class="row between composeFoot"><button id="engine" class="ghost" title="Model settings">${icon("gem")}<span id="currentEngine">${esc(model)}</span></button><button class="primary" id="write">Create draft</button></div>
+    </section>
+    <aside><section class="panel focus">${wave}<h2>Review queue</h2><div class="numbers"><strong id="pendingTotal">${stats[0]}</strong> pending</div><button id="openQueue">Open queue</button></section>
+    <section class="panel services"><div class="row between"><h2>Connections</h2><button class="ghost" id="manage">Manage</button></div>${services}</section></aside>
+  </div>
+  <section class="panel history"><div class="row between"><h2>Recent requests</h2><button class="ghost" id="allRequests">View audit log</button></div><div id="recent"></div></section>`;
+  $("recent").onclick = (e) => {
+    const id = e.target.closest("[data-recent]")?.dataset.recent;
+    const r = state.requests.find((x) => x.id === id);
+    if (r)
+      show(
+        r.status === "pending" ? "queue" : r.output ? "outputs" : "audit",
+        id,
+      );
+  };
+  $("allRequests").onclick = () => show("audit");
+  document
+    .querySelectorAll("[data-service],#manage,#engine")
+    .forEach((b) => (b.onclick = () => $("connections").click()));
   $("brief").placeholder = last
-    ? "Ask for changes or edit the draft above."
-    : "Ask my college about the security deposit refund procedure…";
+    ? "Describe the changes you want…"
+    : {
+        email: "Describe the email you want to write…",
+        task: "Describe the task, requirements and expected result…",
+        event: "Describe the meeting and its agenda…",
+      }[kind];
+  $("destination").placeholder =
+    kind === "email" ? "name@example.com" : "owner/repository";
   $("destination").oninput = () => (target = val("destination"));
   $("reset").onclick = () => {
     chat = [];
@@ -866,8 +999,7 @@ function workspace(v) {
     render();
   };
   $("openQueue").onclick = () => show("queue");
-  $("memory").onclick = memory;
-  $("alerts").onclick = alerts;
+
   $("example").onclick = () => {
     $("brief").value = {
       email: "Request a refund of my college security deposit",
@@ -891,6 +1023,9 @@ function workspace(v) {
       }),
   );
   $("write").onclick = () => attempt(() => writeDraft());
+  $("brief").onkeydown = (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") $("write").click();
+  };
   $("brief").maxLength = 3500;
   $("brief").oninput = () => {
     $("aiStatus").replaceChildren();
