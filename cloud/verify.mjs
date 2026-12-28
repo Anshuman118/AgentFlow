@@ -331,3 +331,54 @@ assert.equal(pushes, 2);
 console.log(
   "Push subscription test, payload privacy and retry suppression passed",
 );
+globalThis.fetch = async (url, opts) => {
+  if (String(url).includes("pageSize"))
+    return Response.json({
+      models: [
+        {
+          name: "models/gemini-demo",
+          supportedGenerationMethods: ["generateContent"],
+        },
+      ],
+    });
+  if (String(url).includes("generateContent"))
+    return Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "ignored" },
+              { text: '{"title":"Test",' },
+              { text: '"body":"Hello"}' },
+            ],
+          },
+        },
+      ],
+    });
+  return Response.json({ supportedGenerationMethods: ["generateContent"] });
+};
+assert.deepEqual(
+  (await (await post("connect", { provider: "models" })).json()).models,
+  ["gemini-demo"],
+);
+assert.equal(
+  (await post("connect", { provider: "model", model: "models/gemini-demo" }))
+    .status,
+  200,
+);
+assert.equal((await post("test-model", {})).status, 200);
+const chat = () => post("chat", { kind: "email", prompt: "Hello" });
+assert.equal((await (await chat()).json()).body, "Hello");
+for (const status of [403, 404, 429, 503]) {
+  globalThis.fetch = async () =>
+    Response.json({ error: { message: "sensitive data" } }, { status });
+  const result = await chat();
+  assert.equal(result.status, status);
+  assert.ok(!(await result.text()).includes("sensitive data"));
+}
+globalThis.fetch = async () =>
+  Response.json({ candidates: [{ finishReason: "MAX_TOKENS" }] });
+assert.equal((await chat()).status, 422);
+console.log(
+  "Gemini test, saved key reuse, split output, quota and provider errors passed",
+);

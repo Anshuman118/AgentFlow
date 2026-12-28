@@ -839,3 +839,16 @@ label {
     padding: 18px;
   }
 }
+#aiStatus:not(:empty) {
+  padding: 12px 14px;
+  margin: 0 0 12px;
+  color: #164139;
+  background: #e4f4ef;
+  border-radius: 10px;
+  font-size: 15px;
+}
+#aiStatus button,
+#models,
+#testAI {
+  margin-top: 8px;
+}

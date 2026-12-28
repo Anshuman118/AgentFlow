@@ -61,6 +61,9 @@ async function api(path, data) {
       ...(hosted ? {} : { Authorization: "Bearer " + token }),
       "Content-Type": "application/json",
     },
+    signal: ["connect", "chat", "test-model"].includes(path)
+      ? AbortSignal.timeout(36000)
+      : undefined,
     body: data ? JSON.stringify(data) : undefined,
   });
   if (!r.ok) {
@@ -839,7 +842,7 @@ function workspace(v) {
       kind === "event" ? "datetime-local" : kind === "email" ? "email" : "text",
     ) +
     area("brief", "Message the assistant") +
-    '<div class="row between"><button id="example">Try an example</button><button class="primary" id="write">Create draft</button></div></section><aside><div class="panel block focus"><small>REVIEW QUEUE</small><h1 id="pendingTotal">' +
+    '<div id="aiStatus" role="status"></div><div class="row between"><button id="example">Try an example</button><button class="primary" id="write">Create draft</button></div></section><aside><div class="panel block focus"><small>REVIEW QUEUE</small><h1 id="pendingTotal">' +
     stats[0] +
     '</h1><p>Pending decisions</p><button id="openQueue">Open queue</button></div><div class="panel block"><h2>Your workspace</h2><p>' +
     esc(state.profile.name || "Personal profile") +
@@ -885,7 +888,11 @@ function workspace(v) {
         }
       }),
   );
-  $("write").onclick = () => attempt(writeDraft);
+  $("write").onclick = () => attempt(() => writeDraft());
+  $("brief").maxLength = 3500;
+  $("brief").oninput = () => {
+    $("aiStatus").replaceChildren();
+  };
   thread();
   updateCounts();
 }
@@ -935,8 +942,49 @@ function thread() {
       attempt(() => schedule({ draft: draft() }));
   }
 }
-async function writeDraft() {
-  if (writing || !val("brief")) return;
+function draftError(reason) {
+  const box = $("aiStatus");
+  if (!box) return;
+  box.textContent = reason;
+  const option = (name, fn) => {
+    const b = document.createElement("button");
+    b.textContent = name;
+    b.onclick = fn;
+    box.append(" ", b);
+  };
+  option("Gemini settings", () => {
+    $("connections").click();
+    $("model")?.scrollIntoView({ block: "center" });
+  });
+  if (window.LanguageModel && state.integrations.ai)
+    option("Try device AI", () => attempt(() => writeDraft("device")));
+  option("Use template", () => attempt(() => writeDraft("template")));
+}
+async function withDeadline(work) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      work(controller.signal),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(Error("Device AI timed out. Try again or connect Gemini."));
+        }, 30000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function writeDraft(source = "auto") {
+  if (writing) return;
+  if (!val("brief")) {
+    $("aiStatus").textContent =
+      "Type a message first, or choose Try an example.";
+    $("brief").focus();
+    return;
+  }
   const prompt = val("brief"),
     p = state.profile,
     button = $("write"),
@@ -946,11 +994,12 @@ async function writeDraft() {
   writing = true;
   button.disabled = true;
   button.textContent = "Drafting…";
+  $("aiStatus").textContent = "Creating your draft…";
   error("");
   try {
     let copy,
       engine = "Template";
-    if (state.integrations.ai) {
+    if (source === "auto" && state.integrations.ai) {
       copy = await api("chat", {
         prompt,
         kind,
@@ -958,28 +1007,36 @@ async function writeDraft() {
       });
       engine = "Gemini";
     } else if (
+      source !== "template" &&
       window.LanguageModel &&
-      ["available", "downloadable"].includes(
-        await window.LanguageModel.availability(),
-      )
+      (await withDeadline(() => window.LanguageModel.availability())) ===
+        "available"
     ) {
-      const session = await window.LanguageModel.create();
-      try {
-        const text = await session.prompt(
-          "Write a " +
-            kind +
-            " draft only. First line is title. Remaining lines are body. " +
-            JSON.stringify({ prompt, previous: last, preferences: p }),
-        );
-        const [title, ...lines] = text.trim().split("\n");
-        copy = {
-          title: title.slice(0, 160),
-          body: lines.join("\n").trim() || title,
-        };
-        engine = "On-device AI";
-      } finally {
-        session.destroy();
-      }
+      copy = await withDeadline(async (signal) => {
+        const session = await window.LanguageModel.create({ signal });
+        try {
+          const text = await session.prompt(
+            "Write a " +
+              kind +
+              " draft only. First line is title. Remaining lines are body. " +
+              JSON.stringify({ prompt, previous: last, preferences: p }),
+            { signal },
+          );
+          const [title, ...lines] = text.trim().split("\n");
+          if (!title) throw Error("Device AI returned an empty draft.");
+          return {
+            title: title.slice(0, 160),
+            body: lines.join("\n").trim() || title,
+          };
+        } finally {
+          session.destroy();
+        }
+      });
+      engine = "On-device AI";
+    } else if (source === "device") {
+      throw Error(
+        "Device AI is not installed. Connect Gemini or use a template.",
+      );
     } else {
       const refund = /refund|security deposit/i.test(prompt);
       const title = refund
@@ -1007,9 +1064,22 @@ async function writeDraft() {
     chat.push(prompt, engine + " · " + copy.title);
     chat = chat.slice(-6);
     if (view === "assistant") {
-      $("brief").value = "";
+      if (val("brief") === prompt) $("brief").value = "";
+      $("aiStatus").textContent =
+        engine === "Template"
+          ? "Template draft · Connect Gemini for AI-generated text."
+          : "Draft created with " + engine;
       thread();
       $("copyTitle").scrollIntoView({ block: "center" });
+    }
+  } catch (err) {
+    if (start === chat && kind === mode && view === "assistant") {
+      $("brief").value = prompt;
+      draftError(
+        err.name === "TimeoutError"
+          ? "Draft timed out. Your message is saved here."
+          : err.message,
+      );
     }
   } finally {
     writing = false;
@@ -1077,10 +1147,13 @@ $("connections").onclick = () => {
     '</b><span class="pill ' +
     (on ? "good" : "muted") +
     '">' +
-    (on ? "Connected" : "Optional") +
+    (on ? (key === "model" ? "Key saved" : "Connected") : "Optional") +
     "</span></div>" +
     (on
-      ? '<p><button data-off="' + key + '">Disconnect</button></p>'
+      ? (key === "model" ? content : "") +
+        '<p><button data-off="' +
+        key +
+        '">Disconnect</button></p>'
       : content) +
     "</div>";
   modal(
@@ -1116,11 +1189,57 @@ $("connections").onclick = () => {
         "model",
         "Gemini " + esc(c.ai),
         c.ai,
-        field("model", "Gemini model ID", "gemini-2.5-flash") +
-          field("key", "Gemini API key", "", "password") +
-          '<p>Prompts, profile and scanned email excerpts go to Google for drafting.</p><button id="ai">Connect Gemini</button>',
+        field("model", "Gemini model ID", c.ai || "gemini-2.5-flash") +
+          (c.ai
+            ? '<button id="models">List available models</button> <button id="testAI">Test Gemini</button><p id="testResult" role="status"></p>'
+            : "") +
+          field(
+            "key",
+            c.ai
+              ? "New key (leave blank to keep current key)"
+              : "Gemini API key",
+            "",
+            "password",
+          ) +
+          '<p>Prompts, profile and scanned email excerpts go to Google for drafting.</p><button id="ai">' +
+          (c.ai ? "Save model" : "Connect Gemini") +
+          "</button>",
       ),
   );
+  const previousPrompt = $("brief")?.value;
+  if ($("models"))
+    $("models").onclick = () =>
+      attempt(async () => {
+        const result = $("testResult");
+        result.textContent = "Checking model availability…";
+        try {
+          const { models } = await api("connect", { provider: "models" });
+          const select = document.createElement("select");
+          select.id = "model";
+          for (const name of models)
+            select.add(new Option(name, name, false, name === c.ai));
+          $("model").replaceWith(select);
+          result.textContent = "Select a model and click Save model.";
+        } catch (e) {
+          result.textContent = e.message;
+        }
+      });
+  if ($("testAI"))
+    $("testAI").onclick = () =>
+      attempt(async () => {
+        const b = $("testAI"),
+          result = $("testResult");
+        b.disabled = true;
+        result.textContent = "Testing saved model with a short greeting…";
+        try {
+          await api("test-model", {});
+          result.textContent = "Gemini generated a test draft successfully.";
+        } catch (e) {
+          result.textContent = e.message;
+        } finally {
+          b.disabled = false;
+        }
+      });
   const connect = (data) =>
     attempt(async () => {
       const r = await api("connect", data);
@@ -1131,6 +1250,7 @@ $("connections").onclick = () => {
       $("modal").close();
       await refresh();
       render();
+      if ($("brief") && previousPrompt) $("brief").value = previousPrompt;
       notify("Connection updated");
     });
   if ($("google"))

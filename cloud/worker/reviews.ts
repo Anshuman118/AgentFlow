@@ -1,4 +1,5 @@
 import {
+  AIError,
   integrations,
   profile,
   querySchema,
@@ -456,6 +457,15 @@ export async function review(req: Request, env: Env) {
         await link.save("profile", JSON.stringify(profile.parse(data)));
         return json({});
       }
+      if (path === "/api/test-model") {
+        await link.compose(
+          "Write a short greeting titled Hello.",
+          "email",
+          [],
+          true,
+        );
+        return json({ ok: true });
+      }
       if (path === "/api/chat")
         return json(
           await link.compose(
@@ -549,7 +559,8 @@ export async function review(req: Request, env: Env) {
         await sql("UPDATE shares SET actor=? WHERE id=?", email, data.id).run();
         return json({});
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof AIError) return fail(err.message, err.status);
       return fail(
         "Check the input, provider permissions and connection settings.",
       );
