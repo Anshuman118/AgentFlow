@@ -443,6 +443,8 @@ async function refresh() {
       return;
     if (view === "assistant" && $("brief") && state.integrations) {
       state = next;
+      if ($("currentEngine") && next.integrations.ai)
+        $("currentEngine").textContent = next.integrations.ai;
       updateCounts();
       return;
     }
@@ -805,7 +807,7 @@ function workspace(v) {
   }
   const cfg = state.integrations;
   $("content").innerHTML =
-    '<div class="studio"><section class="panel block"><div class="row between"><b>' +
+    '<div class="studio"><section class="panel block"><div class="row between"><b id="currentEngine">' +
     esc(
       cfg.ai ||
         ("LanguageModel" in window
@@ -1005,7 +1007,7 @@ async function writeDraft(source = "auto") {
         kind,
         history: last ? [...history, JSON.stringify(last)] : [],
       });
-      engine = "Gemini";
+      engine = copy.model || "Gemini";
     } else if (
       source !== "template" &&
       window.LanguageModel &&
@@ -1189,7 +1191,11 @@ $("connections").onclick = () => {
         "model",
         "Gemini " + esc(c.ai),
         c.ai,
-        field("model", "Gemini model ID", c.ai || "gemini-2.5-flash") +
+        field(
+          "model",
+          "Gemini model ID · leave blank for automatic selection",
+          c.ai || "",
+        ) +
           (c.ai
             ? '<button id="models">List available models</button> <button id="testAI">Test Gemini</button><p id="testResult" role="status"></p>'
             : "") +
@@ -1201,7 +1207,7 @@ $("connections").onclick = () => {
             "",
             "password",
           ) +
-          '<p>Prompts, profile and scanned email excerpts go to Google for drafting.</p><button id="ai">' +
+          '<p>If a model is unavailable, AgentFlow tries another Gemini Flash model and saves it after a successful draft. Prompts, profile and scanned email excerpts go to Google for drafting.</p><button id="ai">' +
           (c.ai ? "Save model" : "Connect Gemini") +
           "</button>",
       ),
@@ -1232,8 +1238,19 @@ $("connections").onclick = () => {
         b.disabled = true;
         result.textContent = "Testing saved model with a short greeting…";
         try {
-          await api("test-model", {});
-          result.textContent = "Gemini generated a test draft successfully.";
+          const answer = await api("test-model", {});
+          const input = $("model");
+          if (answer.model && input) {
+            if (
+              input.tagName === "SELECT" &&
+              ![...input.options].some((o) => o.value === answer.model)
+            )
+              input.add(new Option(answer.model, answer.model));
+            input.value = answer.model;
+          }
+          result.textContent =
+            "Test draft created with " + (answer.model || "Gemini") + ".";
+          await refresh();
         } catch (e) {
           result.textContent = e.message;
         } finally {

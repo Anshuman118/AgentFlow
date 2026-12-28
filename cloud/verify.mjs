@@ -382,3 +382,49 @@ assert.equal((await chat()).status, 422);
 console.log(
   "Gemini test, saved key reuse, split output, quota and provider errors passed",
 );
+const requests = [];
+globalThis.fetch = async (url, opts) => {
+  requests.push(url);
+  if (url.includes("pageSize"))
+    return Response.json({
+      models: [
+        "gemini-example-pro",
+        "gemini-example-image",
+        "gemini-example-flash",
+        "gemini-example-flash-lite",
+      ].map((name) => ({
+        name: "models/" + name,
+        supportedGenerationMethods: ["generateContent"],
+      })),
+    });
+  if (
+    url.includes("gemini-demo:") ||
+    url.includes("gemini-example-flash-lite:")
+  )
+    return Response.json({}, { status: 404 });
+  assert.ok(url.includes("gemini-example-flash:"));
+  return Response.json({
+    candidates: [
+      {
+        content: {
+          parts: [
+            { text: JSON.stringify({ title: "Greeting", body: "Hello" }) },
+          ],
+        },
+      },
+    ],
+  });
+};
+const recovered = await (await post("test-model", {})).json();
+assert.equal(recovered.model, "gemini-example-flash");
+assert.equal((await getState()).integrations.ai, recovered.model);
+const before = requests.length;
+assert.equal((await (await chat()).json()).model, recovered.model);
+assert.equal(requests.length, before + 1);
+assert.equal(
+  (await (await call("/api/state", undefined, "other")).json()).integrations.ai,
+  "",
+);
+console.log(
+  "Unavailable models replaced only after a successful draft, replacement persisted for one user",
+);

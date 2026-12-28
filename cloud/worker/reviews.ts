@@ -286,7 +286,12 @@ export async function review(req: Request, env: Env) {
       ids.push(
         (
           await propose(
-            { ...copy, kind: "email", destination: dest },
+            {
+              title: copy.title,
+              body: copy.body,
+              kind: "email",
+              destination: dest,
+            },
             key,
             "Inbox assistant",
           )
@@ -458,13 +463,13 @@ export async function review(req: Request, env: Env) {
         return json({});
       }
       if (path === "/api/test-model") {
-        await link.compose(
+        const result = await link.compose(
           "Write a short greeting titled Hello.",
           "email",
           [],
           true,
         );
-        return json({ ok: true });
+        return json({ ok: true, model: result.model });
       }
       if (path === "/api/chat")
         return json(
