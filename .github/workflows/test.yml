@@ -28,3 +28,5 @@ jobs:
         with:
           node-version: '24'
       - run: cd cloud && npm install --ignore-scripts && node verify.mjs
+      - run: npm ci --ignore-scripts && npm run build && npm test
+      - run: cd cloud && node verify.mjs --postgres

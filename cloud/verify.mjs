@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 const db = new DatabaseSync(":memory:");
 db.exec(readFileSync("drizzle/0000_mute_goliath.sql", "utf8"));
 db.exec(readFileSync("drizzle/0001_hesitant_turbo.sql", "utf8"));
-const env = {
+const env = process.argv.includes("--postgres") ? await (await import("../deploy/fixture.mjs")).fixture() : {
   DB: {
     prepare(sql) {
       const stmt = db.prepare(sql);
@@ -230,9 +230,7 @@ assert.equal(
   200,
 );
 assert.ok(
-  !db
-    .prepare("SELECT value FROM settings WHERE name='github'")
-    .get()
+  !(await env.DB.prepare("SELECT value FROM settings WHERE name='github'").bind().first())
     .value.includes("fake-secret"),
 );
 const issue = (await getState()).requests.find(

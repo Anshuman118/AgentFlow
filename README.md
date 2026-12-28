@@ -4,6 +4,8 @@
 
 A human approval dashboard for AI agents. An MCP client proposes an email, task or calendar hold. A person can edit, approve, reject or delegate the request. Sending an email, posting an issue and creating a calendar event each take a separate owner confirmation.
 
+[Deploy the full dashboard on Vercel with Supabase](deploy/README.md)
+
 ## Try the full dashboard
 
 Use Node 24 in a terminal at the repository root.
