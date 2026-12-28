@@ -18,7 +18,7 @@ jobs:
           docker build -t agentflow .
           export REVIEW_TOKEN=$(openssl rand -hex 32)
           docker run -d --name review -p 127.0.0.1:8787:8787 -e REVIEW_TOKEN agentflow
-          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:8787/ >/dev/null
+          curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8787/ >/dev/null || { docker logs review; exit 1; }
           curl -fsS -H "Authorization: Bearer $REVIEW_TOKEN" -X POST http://127.0.0.1:8787/api/demo
   cloud:
     runs-on: ubuntu-latest
