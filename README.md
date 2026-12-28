@@ -1,6 +1,49 @@
 # AgentFlow
 
-A local human approval queue for Model Context Protocol (MCP) clients. An agent can propose a new email draft or task. You inspect the exact content, optionally edit it, then approve or reject it. Only approved items become downloadable outputs.
+A human approval dashboard for AI agents. An MCP client proposes an email, task or calendar hold. A person can edit, approve, reject or delegate the request. Sending an email, posting an issue and creating a calendar event each take a separate owner confirmation.
+
+## Try the full dashboard
+
+Use Node 24 in a terminal at the repository root.
+
+```bash
+cd cloud
+npm install --ignore-scripts
+node verify.mjs
+node preview.mjs
+```
+
+Open [the local preview](http://127.0.0.1:8894). Choose **Inbox → Draft a sample reply** or **Try an example → Create draft**. Select **Queue for review**, edit the request, approve it and open **Outputs**. Try a calendar hold to download an ICS file. The preview uses an in-memory database and a single development identity. Restarting clears it. Keep it on loopback and use sample data. Production runs on an authenticated Worker with persistent D1 storage.
+
+| Feature | Behavior |
+| --- | --- |
+| Draft assistant | Gemini with your own key, on-device AI on compatible browsers, or a labelled template fallback. Chat context lasts for the tab session. |
+| Personalization | Stores a name, tone, signature and background per account. Reset in Personalize. |
+| Inbox | Searches up to five messages per scan. Creates a pending reply per new sender message. Skips obvious no-reply addresses. Never auto-sends. |
+| Calendar | Holds 30 minutes on the primary calendar after a conflict check. No guests. Download ICS without credentials. |
+| GitHub | Posts issues only to the selected repository after approval and confirmation. |
+| Team | Assign viewer or reviewer permission on one pending item. Site membership is managed separately. Delivery stays owner-only. |
+| Scheduling | One-time, hourly, daily and weekly proposals or inbox scans. Open dashboards check every 15 seconds. For closed tabs, invoke the authenticated MCP tool `run_due` from a scheduler. Missed intervals coalesce. |
+| Alerts | Three-second polling and optional Web Push to one device per account. No draft content is sent in the notification. |
+| Insights | Shows decisions, expirations, confirmed deliveries and seven days of activity. Includes sample requests. |
+
+### Hosted configuration
+
+The Worker handler in `cloud/worker/reviews.ts` expects a trusted proxy that removes untrusted identity headers, authenticates visitors and supplies the site-scoped ID and verified email. Mount it at /api/* and /mcp. Bind DB to D1 and apply both migrations in order. Keep the shell, script, stylesheet, manifest and service worker on the same HTTPS origin. The production hosting wrapper and its access policy are platform-managed.
+
+- Set VAULT_KEY to a secret base64-encoded random 32-byte key. Keep it stable. Per-account credentials are encrypted with AES-GCM. Review content and preferences are stored in the database as plaintext.
+- Set PUSH_SIGNER to a secret P-256 private JWK. Use **Alerts** to register a supported device and request a test. Device permissions and browser support are required.
+- Enable Gmail and Calendar APIs in Google Cloud. Configure a Web OAuth client with the exact callback shown in **Connections**. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the host for a shared client, or supply your own in the private dashboard. The consent flow requests Gmail read/send and owned calendar event permissions.
+- Connect GitHub with a fine-grained Issues write token for one repository. For cloud AI, provide a Gemini API key and model ID. Gemini receives profile preferences, prompt context and scanned subject lines and snippets when enabled. Never commit provider credentials.
+- A failed or uncertain delivery locks retries. Check the destination before acting again. Approval lasts as a saved output. Pending requests expire after 30 minutes.
+
+### Hosted MCP tools
+
+`propose_email`, `propose_task`, `propose_event`, `request_status` and `run_due`. There is no MCP tool to approve or deliver. Use UTC ISO timestamps with Z for events. Request keys prevent duplicate proposals.
+
+## Python edition
+
+The standalone Python server below is a smaller local alternative with stdio MCP, SQLite and an optional Ollama connector. It has its own queue and supports emails and tasks.
 
 ## Quick start on macOS
 
@@ -105,8 +148,3 @@ docker compose up --build
 
 Open the private URL printed above. Compose passes only the reviewer token. Use the native launcher for local account integrations and stdio clients.
 
-## Hosted edition
-
-The private deployment accepts ChatGPT MCP proposals and stores them separately from local data. The cloud folder contains the review handler, SQL schema, dashboard sources and a Node 24 verification harness. The hosting platform supplies the authenticated user header, routing, React shell and database binding. Never trust that header directly from the public internet. Local credentials do not configure hosted delivery.
-
-Run `cd cloud && npm install --ignore-scripts && node verify.mjs` to exercise the handler against in-memory SQLite. The test covers user isolation, origin checks and approval. The hosted wrapper is platform-specific.
